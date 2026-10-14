@@ -1,5 +1,6 @@
 import 'package:localbasket_delivery_partner/components/custom_button.dart';
 import 'package:localbasket_delivery_partner/components/custom_snackbar.dart';
+import 'package:localbasket_delivery_partner/components/otp_input_field.dart';
 import 'package:localbasket_delivery_partner/core/constants/api_constants.dart';
 import 'package:localbasket_delivery_partner/core/constants/colors.dart';
 import 'package:localbasket_delivery_partner/core/constants/img_const.dart';
@@ -12,6 +13,7 @@ import 'package:localbasket_delivery_partner/presentation/cubit/authentication/s
 import 'package:localbasket_delivery_partner/presentation/screens/authentication/login_screen.dart';
 import 'package:localbasket_delivery_partner/presentation/screens/dashboard/deliveryPartnerDashboard_screen.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:pinput/pinput.dart';
@@ -46,6 +48,7 @@ class _OtpScreenState extends State<OtpScreen> {
   @override
   void initState() {
     super.initState();
+    if (kDebugMode) OtpInputField.logAppSignature();
 
     _otpFocusNode.addListener(() {
       if (_otpFocusNode.hasFocus) {
@@ -60,6 +63,14 @@ class _OtpScreenState extends State<OtpScreen> {
         });
       }
     });
+  }
+
+  /// Returns true when the cubit reports the OTP was re-sent.
+  Future<bool> _resendOtp() async {
+    final cubit = context.read<TriggerOtpCubit>();
+    final before = cubit.state;
+    await cubit.resendOtp(context, widget.mobileNumber);
+    return cubit.state is ResendOtpLoaded && !identical(cubit.state, before);
   }
 
   void _navigateBasedOnCustomerStatus(BuildContext context) {
@@ -291,20 +302,28 @@ class _OtpScreenState extends State<OtpScreen> {
                     ),
                     const SizedBox(height: 20),
                     Center(
-                      child: Pinput(
+                      child: OtpInputField(
                         focusNode: _otpFocusNode,
                         controller: otpController,
                         length: 6,
+                        // Switch to OtpAutofillMode.smsRetriever once the
+                        // backend SMS ends with the app hash (no "Allow"
+                        // prompt then). userConsent works with any template.
+                        androidAutofillMode: OtpAutofillMode.userConsent,
                         onCompleted: (value) {
-                          if (value.length == 6) {
-                            context.read<SignInCubit>().signIn(
-                                  context,
-                                  widget.mobileNumber,
-                                  value,
-                                  widget.fullName,
-                                );
-                          }
+                          context.read<SignInCubit>().signIn(
+                                context,
+                                widget.mobileNumber,
+                                value,
+                                widget.fullName,
+                              );
                         },
+                        onResend: _resendOtp,
+                        resendTextStyle: GoogleFonts.poppins(
+                          fontSize: 13.5,
+                          color: Colors.grey.shade700,
+                        ),
+                        resendActionColor: AppColor.primaryColor,
                         defaultPinTheme: PinTheme(
                           width: 40,
                           height: 40,
@@ -349,23 +368,6 @@ class _OtpScreenState extends State<OtpScreen> {
                           ),
                         );
                       },
-                    ),
-                    const SizedBox(height: 18),
-                    Center(
-                      child: InkWell(
-                        onTap: () {
-                          context
-                              .read<TriggerOtpCubit>()
-                              .resendOtp(context, widget.mobileNumber);
-                        },
-                        child: Text(
-                          "Didn't receive it? Resend OTP",
-                          style: GoogleFonts.poppins(
-                            fontSize: 13.5,
-                            color: Colors.grey.shade700,
-                          ),
-                        ),
-                      ),
                     ),
                   ],
                 ),

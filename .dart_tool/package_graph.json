@@ -5,7 +5,7 @@
   "packages": [
     {
       "name": "localbasket_delivery_partner",
-      "version": "1.0.1+11",
+      "version": "1.0.12+13",
       "dependencies": [
         "audioplayers",
         "carousel_slider",
@@ -40,6 +40,7 @@
         "razorpay_flutter",
         "shared_preferences",
         "shimmer",
+        "smart_auth",
         "speech_to_text",
         "sqflite",
         "table_calendar",
@@ -89,6 +90,13 @@
         "stream_channel",
         "test_api",
         "vector_math"
+      ]
+    },
+    {
+      "name": "smart_auth",
+      "version": "3.2.0",
+      "dependencies": [
+        "flutter"
       ]
     },
     {
@@ -337,7 +345,7 @@
     },
     {
       "name": "intl",
-      "version": "0.20.2",
+      "version": "0.20.3",
       "dependencies": [
         "clock",
         "meta",
@@ -458,10 +466,9 @@
     },
     {
       "name": "pinput",
-      "version": "5.0.1",
+      "version": "6.0.2",
       "dependencies": [
-        "flutter",
-        "universal_platform"
+        "flutter"
       ]
     },
     {

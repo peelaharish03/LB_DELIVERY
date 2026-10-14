@@ -1,8 +1,18 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// Release signing: reads android/key.properties (git-ignored)
+val keystorePropertiesFile = rootProject.file("key.properties")
+val keystoreProperties = Properties()
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
 
 android {
@@ -31,8 +41,8 @@ android {
         minSdk = flutter.minSdkVersion
         targetSdk = 35   // OK to keep 35; 36 also fine
 
-        versionCode = 11
-        versionName = "1.0.11"
+        versionCode = flutter.versionCode
+        versionName = flutter.versionName
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -42,10 +52,22 @@ android {
         manifestPlaceholders["android.maxAspectRatio"] = "2.1"
     }
 
+    signingConfigs {
+    create("release") {
+        keyAlias = keystoreProperties["keyAlias"] as String
+        keyPassword = keystoreProperties["keyPassword"] as String
+        storePassword = keystoreProperties["storePassword"] as String
+        storeFile = rootProject.file("app/${keystoreProperties["storeFile"]}")
+    }
+}
+
     buildTypes {
         release {
-            // keep your real signing config if you have one
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (keystorePropertiesFile.exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }

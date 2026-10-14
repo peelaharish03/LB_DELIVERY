@@ -51,19 +51,15 @@ class _DeliveryPartnerDashboardState extends State<DeliveryPartnerDashboard> {
   bool _awaitingUpdateRefresh = false;
   int _updateRefreshAttempts = 0;
 
-  /// Every order id seen so far — used to tell a genuinely fresh order apart
-  /// from ones already on the dashboard after a manual refresh or pagination.
-  final Set<String> _seenOrderIds = {};
-
-  /// True once the first page has been loaded, so the initial batch of
-  /// existing orders never triggers the new-order sound.
-  bool _hasLoadedOnce = false;
-
+  /// Loops the new-order sound while any order on the dashboard is still
+  /// waiting to be accepted.
   final AudioPlayer _audioPlayer = AudioPlayer();
+  bool _isAlertPlaying = false;
 
   @override
   void initState() {
     super.initState();
+    _audioPlayer.setReleaseMode(ReleaseMode.loop);
     _scrollController.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final state = context.read<CurrentCustomerCubit>().state;
@@ -156,6 +152,8 @@ class _DeliveryPartnerDashboardState extends State<DeliveryPartnerDashboard> {
                     _updatingIds.add(state.orderId);
                     _expectedStatus[state.orderId] = state.status.toUpperCase();
                   });
+                  // Tapping Accept silences the alert right away.
+                  _syncAlertSound();
                 } else if (state is UpdateOrderStatusSuccess) {
                   // Server accepted it — now pull one fresh list and keep the
                   // button spinning until that list reflects the new status.
@@ -167,6 +165,7 @@ class _DeliveryPartnerDashboardState extends State<DeliveryPartnerDashboard> {
                     _updatingIds.remove(state.orderId);
                     _expectedStatus.remove(state.orderId);
                   });
+                  _syncAlertSound();
                   _resumePolling();
                 }
               },
@@ -204,37 +203,16 @@ class _DeliveryPartnerDashboardState extends State<DeliveryPartnerDashboard> {
                     if (pageNo == 0 && _page == 0) {
                       _ordersById.clear();
                     }
-                    var playNewOrderSound = false;
                     for (final o in content) {
                       if (o.id != null) {
-                        final id = o.id!;
-                        // Ring only for a newly arrived READY order — a new
-                        // order in any other status (PICKED_UP, IN_DELIVERY…)
-                        // stays silent. Orders are only marked "seen" once
-                        // they reach the dashboard, so a CONFIRMED order still
-                        // rings when the store marks it READY.
-                        final status = (o.status ?? '').toUpperCase();
-                        if (_dashboardStatuses.contains(status) &&
-                            _seenOrderIds.add(id) &&
-                            pageNo == 0 &&
-                            _hasLoadedOnce &&
-                            (status == 'READY' ||
-                                status == 'READY_FOR_PICKUP')) {
-                          playNewOrderSound = true;
-                        }
-                        _ordersById[id] = o;
+                        _ordersById[o.id!] = o;
                       }
-                    }
-                    if (playNewOrderSound) {
-                      _audioPlayer.stop();
-                      _audioPlayer.play(AssetSource('images/sounds/hen.mp3'));
                     }
                     if (pageNo >= _page) {
                       _isLastPage = data?.last ?? true;
                     }
                     _loadingMore = false;
                     _initialLoading = false;
-                    _hasLoadedOnce = true;
                     if (_awaitingUpdateRefresh) {
                       _updatingIds.clear();
                       _expectedStatus.clear();
@@ -245,6 +223,7 @@ class _DeliveryPartnerDashboardState extends State<DeliveryPartnerDashboard> {
                     _orders = _sortByNewest(
                         _filterTodayActiveOrders(_ordersById.values.toList()));
                   });
+                  _syncAlertSound();
                 } else if (state is FetchOrdersFailure) {
                   setState(() {
                     _loadingMore = false;
@@ -276,6 +255,24 @@ class _DeliveryPartnerDashboardState extends State<DeliveryPartnerDashboard> {
     'IN_DELIVERY',
     'OUT_FOR_DELIVERY',
   };
+
+  /// Plays the looping alert while any listed order is still READY (not yet
+  /// accepted), and stops it once every such order is accepted or has
+  /// disappeared from the list.
+  void _syncAlertSound() {
+    final hasPending = _orders.any((o) {
+      final status = (o.status ?? '').toUpperCase();
+      return (status == 'READY' || status == 'READY_FOR_PICKUP') &&
+          !_updatingIds.contains(o.id);
+    });
+    if (hasPending && !_isAlertPlaying) {
+      _isAlertPlaying = true;
+      _audioPlayer.play(AssetSource('images/sounds/hen.mp3'));
+    } else if (!hasPending && _isAlertPlaying) {
+      _isAlertPlaying = false;
+      _audioPlayer.stop();
+    }
+  }
 
   /// `true` once the fetched list shows every just-updated order at its new
   /// status (or gone from the page, e.g. delivered).
