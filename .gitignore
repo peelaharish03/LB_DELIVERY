@@ -6,6 +6,9 @@
 .pub-cache/
 .pub/
 build/
+**/build/
+.flutter-plugins
+.flutter-plugins-dependencies
 
 # ===============================
 # Android
@@ -14,6 +17,9 @@ android/.gradle/
 android/app/build/
 android/build/
 android/.cxx/
+android/app/release/
+*.apk
+*.aab
 
 # ===============================
 # iOS
@@ -24,6 +30,9 @@ ios/Flutter/Flutter.framework
 ios/Flutter/Flutter.podspec
 ios/Flutter/Flutter.xcconfig
 ios/Flutter/Generated.xcconfig
+ios/build/
+*.ipa
+*.dSYM/
 
 # ===============================
 # IDE
@@ -33,8 +42,20 @@ ios/Flutter/Generated.xcconfig
 *.iml
 
 # ===============================
+# Generated files
+# ===============================
+*.dill
+*.symbols
+*.map.json
+
+# ===============================
 # Keystore (VERY IMPORTANT)
 # ===============================
 **/*.keystore
 **/*.jks
 key.properties
+
+# ===============================
+# macOS
+# ===============================
+.DS_Store
