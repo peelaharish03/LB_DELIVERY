@@ -1,4 +1,5 @@
 import 'package:localbasket_delivery_partner/core/constants/colors.dart';
+import 'package:localbasket_delivery_partner/core/utils/order_alert_service.dart';
 import 'package:localbasket_delivery_partner/presentation/cubit/authentication/currentcustomer/get/current_customer_cubit.dart';
 import 'package:localbasket_delivery_partner/presentation/screens/authentication/login_screen.dart';
 import 'package:flutter/material.dart';
@@ -67,6 +68,7 @@ class LogOutCnfrmBottomSheet extends StatelessWidget {
                         await SharedPreferences.getInstance();
 
                     context.read<CurrentCustomerCubit>().reset();
+                    await OrderAlertService.stop();
 
                     await prefs.remove('TOKEN');
                     await prefs.clear();

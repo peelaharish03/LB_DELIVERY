@@ -18,7 +18,13 @@ class TokenStorage {
   /// Refresh a little before the real expiry to absorb clock skew / latency.
   static const _expiryLeeway = Duration(seconds: 30);
 
-  Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
+  /// Reloaded on every access: the background order-alert service runs in a
+  /// separate isolate and may rotate tokens, so a cached copy can go stale.
+  Future<SharedPreferences> get _prefs async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    return prefs;
+  }
 
   Future<void> saveTokens({
     required String? accessToken,

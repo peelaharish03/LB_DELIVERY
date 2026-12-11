@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/services.dart';
+import 'package:localbasket_delivery_partner/core/utils/order_alert_service.dart';
 import 'package:localbasket_delivery_partner/data/model/authentication/current_customer_model.dart';
 import 'package:localbasket_delivery_partner/data/model/orders/FetchOrders/fetchOrders_model.dart';
 import 'package:localbasket_delivery_partner/presentation/cubit/authentication/currentcustomer/get/current_customer_cubit.dart';
@@ -15,6 +16,7 @@ import 'package:localbasket_delivery_partner/presentation/screens/profile/delive
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class DeliveryPartnerDashboard extends StatefulWidget {
   const DeliveryPartnerDashboard({super.key});
@@ -24,7 +26,8 @@ class DeliveryPartnerDashboard extends StatefulWidget {
       _DeliveryPartnerDashboardState();
 }
 
-class _DeliveryPartnerDashboardState extends State<DeliveryPartnerDashboard> {
+class _DeliveryPartnerDashboardState extends State<DeliveryPartnerDashboard>
+    with WidgetsBindingObserver {
   static const int _pageSize = 30;
 
   Timer? _timer;
@@ -51,15 +54,15 @@ class _DeliveryPartnerDashboardState extends State<DeliveryPartnerDashboard> {
   bool _awaitingUpdateRefresh = false;
   int _updateRefreshAttempts = 0;
 
-  /// Loops the new-order sound while any order on the dashboard is still
-  /// waiting to be accepted.
+  /// Plays the hen sound once for a new PREPARING order, and loops it while
+  /// any order is READY (waiting for Accept) or IN_DELIVERY.
   final AudioPlayer _audioPlayer = AudioPlayer();
-  bool _isAlertPlaying = false;
+  bool _isAlertLooping = false;
 
   @override
   void initState() {
     super.initState();
-    _audioPlayer.setReleaseMode(ReleaseMode.loop);
+    WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final state = context.read<CurrentCustomerCubit>().state;
@@ -67,13 +70,33 @@ class _DeliveryPartnerDashboardState extends State<DeliveryPartnerDashboard> {
         _partnerId = state.currentCustomerModel.id;
         _fetchOrders(page: 0);
         _resumePolling();
+        if (_partnerId != null && _partnerId!.isNotEmpty) {
+          OrderAlertService.start(_partnerId!)
+              .then((_) => OrderAlertService.sendHeartbeat());
+        }
       }
     });
+  }
+
+  bool get _isAppVisible =>
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      OrderAlertService.sendHeartbeat();
+      _fetchOrders(page: 0);
+    } else if (state == AppLifecycleState.paused) {
+      // Background service takes over the alert from here.
+      OrderAlertService.notifyAppBackgrounded();
+      _syncAlertSound();
+    }
   }
 
   void _resumePolling() {
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (_isAppVisible) OrderAlertService.sendHeartbeat();
       _fetchOrders(page: 0);
     });
   }
@@ -118,6 +141,7 @@ class _DeliveryPartnerDashboardState extends State<DeliveryPartnerDashboard> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     _scrollController.dispose();
     _audioPlayer.dispose();
@@ -245,10 +269,10 @@ class _DeliveryPartnerDashboardState extends State<DeliveryPartnerDashboard> {
     );
   }
 
-  /// Statuses the partner acts on from the dashboard. CONFIRMED (store still
-  /// preparing) is hidden until the store marks the order READY; DELIVERED
-  /// orders live in Profile → Completed Orders.
+  /// Statuses shown on the dashboard. DELIVERED orders live in
+  /// Profile → Completed Orders.
   static const _dashboardStatuses = {
+    'PREPARING',
     'READY',
     'READY_FOR_PICKUP',
     'PICKED_UP',
@@ -256,22 +280,54 @@ class _DeliveryPartnerDashboardState extends State<DeliveryPartnerDashboard> {
     'OUT_FOR_DELIVERY',
   };
 
-  /// Plays the looping alert while any listed order is still READY (not yet
-  /// accepted), and stops it once every such order is accepted or has
-  /// disappeared from the list.
-  void _syncAlertSound() {
-    final hasPending = _orders.any((o) {
+  /// - New PREPARING order → hen sound plays once.
+  /// - Any order READY (until Accept) or IN_DELIVERY → hen sound loops until
+  ///   its status moves on or it disappears from the list.
+  /// While the app is in the background the [OrderAlertService] plays the
+  /// alert instead.
+  Future<void> _syncAlertSound() async {
+    // In the background the service owns chiming; leave those orders to it.
+    final visible = _isAppVisible;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    if (!mounted) return;
+    final chimed = OrderAlertService.loadChimedIds(prefs);
+    var chime = false;
+    for (final o in _orders) {
       final status = (o.status ?? '').toUpperCase();
-      return (status == 'READY' || status == 'READY_FOR_PICKUP') &&
-          !_updatingIds.contains(o.id);
-    });
-    if (hasPending && !_isAlertPlaying) {
-      _isAlertPlaying = true;
-      _audioPlayer.play(AssetSource('images/sounds/hen.mp3'));
-    } else if (!hasPending && _isAlertPlaying) {
-      _isAlertPlaying = false;
-      _audioPlayer.stop();
+      if (visible &&
+          o.id != null &&
+          OrderAlertService.chimeStatuses.contains(status) &&
+          chimed.add(o.id!)) {
+        chime = true;
+      }
     }
+    if (chime) await OrderAlertService.saveChimedIds(prefs, chimed, _orders);
+
+    final loop = visible &&
+        _orders.any((o) =>
+            OrderAlertService.loopStatuses
+                .contains((o.status ?? '').toUpperCase()) &&
+            !_updatingIds.contains(o.id));
+
+    if (loop) {
+      if (!_isAlertLooping) {
+        _isAlertLooping = true;
+        _playHen(ReleaseMode.loop);
+      }
+    } else {
+      if (_isAlertLooping) {
+        _isAlertLooping = false;
+        _audioPlayer.stop();
+      }
+      if (chime) _playHen(ReleaseMode.stop);
+    }
+  }
+
+  Future<void> _playHen(ReleaseMode mode) async {
+    await _audioPlayer.stop();
+    await _audioPlayer.setReleaseMode(mode);
+    await _audioPlayer.play(AssetSource('images/sounds/hen.mp3'));
   }
 
   /// `true` once the fetched list shows every just-updated order at its new

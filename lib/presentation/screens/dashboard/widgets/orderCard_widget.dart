@@ -35,8 +35,8 @@ class OrderCardWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     final statusRaw = order.orderStatus ?? "";
     final status = _formatStatus(statusRaw);
-    // Before accept the card is collapsed to customer name, payment type and
-    // the Accept button; after accept it expands with the order details API.
+    // Before pickup the card is collapsed to a summary (no button); after
+    // pickup it expands with the order details API.
     final collapsed = statusRaw != "DELIVERED" && !_isAccepted(statusRaw);
 
     return ClipRRect(
@@ -183,31 +183,33 @@ class OrderCardWidget extends StatelessWidget {
         "OUT_FOR_DELIVERY",
       ].contains(status.toUpperCase());
 
-  /// Before accept: only the customer name (`userId.name`), payment type and
-  /// the Accept button.
+  /// PREPARING / READY: summary only — customer name, order number, status,
+  /// payment type, total price and store, plus the Accept button when READY.
   Widget _buildCollapsed(BuildContext context, String statusRaw) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Icon(Icons.person, color: Colors.blue.shade400, size: 20),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                order.customerName ?? "Customer",
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.poppins(
-                  fontWeight: FontWeight.w600,
-                  fontSize: 15,
+        _buildHeader(context, _formatStatus(statusRaw)),
+        if (order.storeName != null) ...[
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Icon(Icons.storefront, color: Colors.orange.shade400, size: 18),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  order.storeName!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.poppins(
+                    fontSize: 13,
+                    color: Colors.grey.shade700,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 8),
-            _paymentTypeBadge() ?? paymentBadge ?? const SizedBox(),
-          ],
-        ),
+            ],
+          ),
+        ],
         const SizedBox(height: 12),
         _buildActionButtons(context, statusRaw),
       ],
@@ -253,6 +255,7 @@ class OrderCardWidget extends StatelessWidget {
   // ------------------------------------------------------------------
 
   /// Status-driven flow:
+  ///   PREPARING    → no button
   ///   READY        → "Accept"      → PICKED_UP
   ///   PICKED_UP    → "In Delivery" → IN_DELIVERY
   ///   IN_DELIVERY  → "Completed"   → DELIVERED
@@ -265,6 +268,7 @@ class OrderCardWidget extends StatelessWidget {
     }
 
     switch (status.toUpperCase()) {
+      // PREPARING: no button — the partner only gets a one-time alert sound.
       case "READY":
       case "READY_FOR_PICKUP":
         return Row(

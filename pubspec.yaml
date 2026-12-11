@@ -2,7 +2,7 @@ name: localbasket_delivery_partner
 description: "A new Flutter project."
 publish_to: 'none'
 
-version: 1.0.12+13
+version: 1.0.12+15
 
 environment:
   sdk: ^3.5.3
@@ -49,6 +49,7 @@ dependencies:
   in_app_update: ^4.2.3
   audioplayers: ^6.0.0
   smart_auth: ^3.2.0
+  flutter_background_service: ^5.1.0
 
 
 
